@@ -1,0 +1,23 @@
+# 用法：在 deploy/ 目录下 `docker compose up -d --build`
+# 需要仓库根目录有 .env（至少 APP_PASSWORD；部署在 HTTPS 后面时 COOKIE_SECURE=true）
+services:
+  life:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: life_sys:latest
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      DATABASE_PATH: /data/life.db
+      PORT: "8787"
+    volumes:
+      - life-data:/data
+      # 服务器端模型配置（可选）：
+      # - ../config/llm.json:/app/config/llm.json:ro
+    # 只绑本机回环，由 Caddy 反向代理对外提供 HTTPS
+    ports:
+      - "127.0.0.1:8787:8787"
+
+volumes:
+  life-data:

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "life_sys": {
+      "type": "stdio",
+      "command": "bun",
+      "args": ["packages/mcp/src/index.ts"]
+    }
+  }
+}
