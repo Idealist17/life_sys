@@ -3,7 +3,10 @@
     "life_sys": {
       "type": "stdio",
       "command": "bun",
-      "args": ["packages/mcp/src/index.ts"]
+      "args": [
+        "--no-env-file",
+        "packages/mcp/src/index.ts"
+      ]
     }
   }
 }

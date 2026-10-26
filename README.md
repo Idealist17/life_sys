@@ -61,10 +61,11 @@ bun run dev                   # 服务器 http://localhost:8787（同时托管�
    - 在本目录里用 Claude Code：仓库自带 `.mcp.json`，打开时同意启用 `life_sys` 即可。
    - 在其他工作区也能用（推荐，R4 的场景）：
      ```sh
-     claude mcp add --scope user life_sys -- bun /绝对路径/life_sys/packages/mcp/src/index.ts
-     codex mcp add life_sys -- bun /绝对路径/life_sys/packages/mcp/src/index.ts
+     claude mcp add --scope user life_sys -- bun --no-env-file /绝对路径/life_sys/packages/mcp/src/index.ts
+     codex mcp add life_sys -- bun --no-env-file /绝对路径/life_sys/packages/mcp/src/index.ts
      ```
    - `claude mcp list` / `codex mcp list` 可以确认已连接。
+   - `--no-env-file` 不能省：Bun 默认会加载当前目录的 `.env`，里面的 `LIFE_SERVER_URL` 会盖掉 `config.json`，服务器的密码和模型 key 也会被带进 MCP 进程。
 
 Codex 会自动读根目录的 `AGENTS.md`；Claude Code 读 `CLAUDE.md`（内容就是 `@AGENTS.md`）。在其他工作区使用时，agent 的行为约定不会自动带过去，可以把 AGENTS.md 第一部分复制到那个工作区，或放进 `~/.claude/CLAUDE.md` / `~/.codex/AGENTS.md`。
 
@@ -111,6 +112,10 @@ cp .env.example .env     # 填 APP_PASSWORD，COOKIE_SECURE=true
 cd deploy
 docker compose up -d --build
 ```
+
+已有 nginx 的服务器可以不用 Caddy，参考 `deploy/nginx-life_sys.conf`，再用 `sudo certbot --nginx -d 你的域名` 加 HTTPS。
+
+更新：在服务器的仓库目录 `git pull`，再到 `deploy/` 下 `docker compose up -d --build`。
 
 容器只监听 `127.0.0.1:8787`，数据在 volume `life-data`（容器内 `/data/life.db`）。`deploy/Caddyfile` 是反向代理示例，把域名换成自己的即可，Caddy 会自动申请证书。之后电脑端把 `serverUrl` 改成 `https://你的域名`。
 
