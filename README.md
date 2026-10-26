@@ -148,10 +148,11 @@ bun apps/web/e2e/settings-flow.ts # 打卡、撤销、键盘拖动、设置页
 - 浏览器（Edge，390×844）：`mobile-flow` 和 `settings-flow` 两个脚本在真实服务器上走通，覆盖登录、建目标和子目标、录入后进度条变化、四象限鼠标拖动和键盘拖动、象限下拉、写日记、建决策、多模型咨询的报错提示、习惯打卡和一次性勾选、记录编辑和删除后进度回滚、手动调整和撤销、机器 token 创建/使用/吊销、原则文档、隐私开关、导出、退出登录。
 - Docker：镜像构建成功，容器启动后登录、建目标、在容器里用 CLI 建 token 并用它调 `/api/me` 都正常，重启容器后数据和会话仍在；`docker compose config` 校验通过。
 
+- 线上部署（2026-10-26，腾讯云轻量 Ubuntu 24.04，Docker + nginx + certbot）：HTTP 跳 HTTPS、证书有效、cookie 带 Secure、Bearer token 识别机器、三家模型在容器内实测可调用、本机 MCP 连线上服务器读到总览、Edge 手机尺寸登录并打开今日/目标/设置页、service worker 在 HTTPS 下注册成功；nginx 用 `$remote_addr` 覆盖 `X-Forwarded-For`，伪造的头不影响登录限速。Caddy 方案没有实际部署过。
+
 没验证：
 
 - `anthropic` 类型的模型接口没有用真实或假的服务端测过（只测了 `openai` 兼容类型）；没有接过真实的模型 API。
 - 网页上的「关联到 X」按钮（接口层面测过，界面上没点过）、service worker 的缓存行为、除日记页以外的暗色模式。
-- Caddy + HTTPS 的实际部署（没有服务器）；`COOKIE_SECURE=true` 只在代码层面处理。
 - 前端包 642 kB（gzip 192 kB），Vite 有体积提示，还没做代码分割。
 
