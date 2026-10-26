@@ -128,3 +128,15 @@ describe("鉴权", () => {
     expect((await t.web("PATCH", "/api/settings", { journalToLlm: true })).json).toEqual({ journalToLlm: true });
   });
 });
+
+describe("反向代理地址判断", () => {
+  test("回环、内网、Docker 网桥视为代理，公网地址不是", async () => {
+    const { isProxyAddress } = await import("../src/auth.ts");
+    for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1", "172.17.0.1", "172.31.255.1", "10.0.0.2", "192.168.1.1", "fd00::1"]) {
+      expect(isProxyAddress(ip)).toBe(true);
+    }
+    for (const ip of ["8.8.8.8", "172.32.0.1", "192.144.137.225", "2001:db8::1"]) {
+      expect(isProxyAddress(ip)).toBe(false);
+    }
+  });
+});

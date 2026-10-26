@@ -14,13 +14,25 @@ export interface LlmClient {
 
 const TIMEOUT_MS = 60_000;
 
+/** 连接、TLS 握手这类网络错误重试的次数。HTTP 错误和超时不重试 */
+const NETWORK_RETRIES = 2;
+
 async function postJson(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  let res: Response | undefined;
+  for (let attempt = 0; !res; attempt++) {
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      const timedOut = err instanceof DOMException && err.name === "TimeoutError";
+      if (timedOut || attempt >= NETWORK_RETRIES) throw err;
+      await Bun.sleep(500 * (attempt + 1));
+    }
+  }
   const text = await res.text();
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);
   try {

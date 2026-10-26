@@ -43,19 +43,26 @@ export class LoginLimiter {
   }
 }
 
-function isLoopback(ip: string) {
-  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+/** 本机回环或内网地址：视为反向代理（Docker 里 nginx 的请求来自网桥地址，如 172.17.0.1） */
+export function isProxyAddress(ip: string) {
+  const v4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+  if (v4 === "::1") return true;
+  const m = v4.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (!m) return /^f[cd]/i.test(v4); // IPv6 ULA
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 /**
- * 客户端 IP。直连时用 socket 地址；socket 是本机（反向代理）时信任 X-Forwarded-For 的最后一项
- * （Caddy 追加的那一项），这样客户端自己伪造的前几项不起作用。
+ * 客户端 IP。直连时用 socket 地址；socket 是本机或内网（反向代理）时信任 X-Forwarded-For 的最后一项
+ * （代理追加的那一项），这样客户端自己伪造的前几项不起作用。
+ * 前提是服务端口只对代理开放（docker-compose 里绑定 127.0.0.1）。
  */
 export function clientIp(c: Context): string {
   const server = c.env as { requestIP?: (r: Request) => { address: string } | null } | undefined;
   const peer = server?.requestIP?.(c.req.raw)?.address ?? null;
   const xff = c.req.header("x-forwarded-for");
-  if ((peer === null || isLoopback(peer)) && xff) {
+  if ((peer === null || isProxyAddress(peer)) && xff) {
     const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
     if (parts.length) return parts[parts.length - 1]!;
   }
