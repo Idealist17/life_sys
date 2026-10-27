@@ -31,6 +31,8 @@ export interface AppConfig {
     remote: string | null;
     /** 定时 pull 间隔（秒），0 关闭 */
     syncIntervalSec: number;
+    /** 推送用的 ssh 私钥路径（deploy key）；不设时用 ssh 默认配置 */
+    sshKey?: string | null;
   };
   /** 服务器端 agent 用的 provider name：对话用好的，消化用便宜的；null 时用 providers[0] */
   agent: { chat: string | null; digest: string | null };
@@ -138,6 +140,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       dir: vaultDir ? (isAbsolute(vaultDir) ? vaultDir : join(REPO_ROOT, vaultDir)) : null,
       remote: env.VAULT_REMOTE?.trim() || null,
       syncIntervalSec,
+      sshKey: env.VAULT_SSH_KEY?.trim() || null,
     },
     agent: { chat: env.LLM_AGENT_CHAT?.trim() || null, digest: env.LLM_AGENT_DIGEST?.trim() || null },
   };
