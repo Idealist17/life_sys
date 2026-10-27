@@ -73,7 +73,15 @@ class KbRenderer extends Renderer implements RendererInterface {
       // 只给我们自己的服务器带 token
       return <AuthImage key={key} uri={this.assetUrl(h.path)} headers={this.authHeader} alt={alt} />;
     }
-    if (h.kind === "external" && /^https?:/i.test(h.url)) return <AuthImage key={key} uri={h.url} alt={alt} />;
+    // 外站图片不自动加载（防提示注入用图片 URL 把数据带出去），显示成链接，点了才用浏览器打开
+    if (h.kind === "external" && /^https?:/i.test(h.url)) {
+      const url = h.url;
+      return (
+        <Text key={key} style={{ color: this.linkColor, textDecorationLine: "underline" }} onPress={() => void Linking.openURL(url).catch(() => undefined)}>
+          ［外站图片：{alt || url}，点开查看］
+        </Text>
+      );
+    }
     return (
       <Text key={key} style={{ color: this.linkColor }}>
         ［图片：{alt || uri}］

@@ -1,14 +1,15 @@
 # life_sys
 
-自托管的个人生活管理系统：目标四象限 + 游戏任务式的细分目标、每日记录、情绪日记、决策记录（多模型上中下三策）。网页 / PWA 随时访问；各台电脑上的 Claude Code、Codex 通过 MCP 读写同一台服务器，本机文件不上传，每条数据都记着来自哪台电脑。
+自托管的个人生活管理系统：目标四象限 + 游戏任务式的细分目标、每日记录、情绪日记、决策记录（多模型上中下三策），以及一个 git 仓库做的知识库。网页 / PWA 和 Android 应用随时访问，能和服务器端 agent 对话、把文章链接图片投喂进知识库让它消化；各台电脑上的 Claude Code、Codex 通过 MCP 读写同一台服务器，本机文件不上传，每条数据都记着来自哪台电脑。
 
-需求和设计见 [HANDOFF.md](HANDOFF.md)，方法论见 [docs/methodology.md](docs/methodology.md)，agent 行为约定见 [AGENTS.md](AGENTS.md)。
+需求和设计见 [HANDOFF.md](HANDOFF.md)（知识库和手机端见第 20 节和 [docs/plans/kb-mobile.md](docs/plans/kb-mobile.md)），方法论见 [docs/methodology.md](docs/methodology.md)，agent 行为约定见 [AGENTS.md](AGENTS.md)。
 
 ## 结构
 
 ```
 apps/server      Bun + Hono + SQLite（Drizzle），REST API，托管前端构建产物
 apps/web         React + Vite + Tailwind，PWA
+apps/mobile      Expo / React Native Android 应用（不在根 workspaces 里，见 apps/mobile/README.md）
 packages/shared  zod schema、API 契约（api.ts）、进度/象限/习惯计算（progress.ts）
 packages/mcp     stdio MCP 服务，给 Claude Code / Codex 用
 deploy/          Dockerfile、docker-compose.yml、Caddyfile 示例
@@ -43,6 +44,12 @@ bun run dev                   # 服务器 http://localhost:8787（同时托管�
 | `COOKIE_SECURE` | false | 部署在 HTTPS 后面时设 true |
 | `LLM_PROVIDERS` | 空 | 服务器端模型，JSON 数组，见下文；也可写在 `config/llm.json` |
 | `LLM_ANALYZER` | 第一家 | 粗分析用哪一家（name） |
+| `LLM_AGENT_CHAT` | 第一家 | 网页/手机对话用哪一家，选强一点的 |
+| `LLM_AGENT_DIGEST` | 第一家 | 消化投喂原稿用哪一家，选便宜的 |
+| `VAULT_DIR` | 空 | 知识库克隆的位置；空则不启用知识库 |
+| `VAULT_REMOTE` | 空 | 知识库仓库地址，例如 `git@github.com:Idealist17/life_vault.git`；空则只用本地目录 |
+| `VAULT_SSH_KEY` | 空 | 推拉知识库用的 ssh 私钥路径 |
+| `VAULT_SYNC_INTERVAL` | 120 | 定时同步间隔（秒），0 关闭 |
 
 ## 电脑端接入（MCP）
 
@@ -95,6 +102,10 @@ MCP 工具：`get_overview`、`list_goals`、`get_goal`、`create_goal`、`updat
   - 记录没有关联目标、模型匹配到累积型子目标时，自动加上模型建议的数量，但单次不超过该目标总量的 **20%**（`SERVER_LLM_MAX_DELTA_RATIO`）。每次都写进度变更记录，网页上一键撤销。
   - 匹配到习惯型、一次性子目标时只给建议，网页上点「关联」才生效。
   - 新增/删除目标、改权重这类结构性改动，服务器端模型从不做。
+- **服务器端 agent**：
+  - 对话（网页「对话」页、手机）：`LLM_AGENT_CHAT`，能用全部 MCP 工具和知识库工具。新建/修改目标、改 profile/principles、改状态和权重要你在界面上点同意。30 分钟没新消息自动结束并写 agent 笔记。
+  - 消化（「投喂」页、手机分享）：`LLM_AGENT_DIGEST`，只有知识库工具。按 `vault/AGENTS.md` 写 `wiki/` 页面（`reviewed: false`），一次提交。
+  - 三家渠道都实测过 tool use + 流式。DeepSeek 思考模式的 `reasoning_content` 会自动传回。
 - **多模型咨询**：决策详情页点「多模型咨询」，同一份上下文（决策、相关目标、profile、principles）同时发给所有配置的模型，各自给出上策/中策/下策、建议、风险，并排展示。界面不替你选。
 
 ## 隐私与安全
@@ -103,7 +114,8 @@ MCP 工具：`get_overview`、`list_goals`、`get_goal`、`create_goal`、`updat
 - 网页登录：密码比较用常量时间；会话 cookie httpOnly、SameSite=Lax，`COOKIE_SECURE=true` 时加 Secure；会话 30 天过期。登录失败同一 IP 10 分钟内 5 次后返回 429。
 - 电脑端 token：32 字节随机数，服务器只存 sha256；可随时吊销。机器管理和隐私开关只能在网页上操作，agent token 调这些接口返回 403，泄露一个 token 也不能借它签发新 token 或打开日记开关。
 - 部署时必须放在 HTTPS 反向代理后面（见下文 Caddy），并设 `COOKIE_SECURE=true`。限速取客户端 IP 的规则：直连用 socket 地址；来自本机（反代）时取 `X-Forwarded-For` 最后一项。
-- `.env`、`config/llm.json`、`data/` 都在 `.gitignore` 里。
+- `.env`、`config/llm.json`、`data/`、`deploy/secrets/` 都在 `.gitignore` 里。
+- 知识库：路径只能是 vault 相对路径，不能出 vault、不能碰 `.git` 和点文件、写入不跟随符号链接；服务器只能写 `wiki/`，`raw/` 只能新建。投喂链接只抓公网地址。投喂的原稿当不可信数据：消化 agent 只有知识库工具；网页和手机不自动加载外站图片。附件响应带 `nosniff` 和 sandbox CSP。
 
 ## 部署（Docker + Caddy）
 
@@ -116,6 +128,18 @@ docker compose up -d --build
 已有 nginx 的服务器可以不用 Caddy，参考 `deploy/nginx-life_sys.conf`，再用 `sudo certbot --nginx -d 你的域名` 加 HTTPS。
 
 更新：在服务器的仓库目录 `git pull`，再到 `deploy/` 下 `docker compose up -d --build`。
+
+知识库（可选）：
+
+```sh
+cd deploy && mkdir -p secrets && chmod 700 secrets
+ssh-keygen -t ed25519 -f secrets/vault_deploy_key -N "" -C "life-server vault"
+# 公钥加到知识库仓库的 Deploy keys，勾 Allow write access（只给这一个仓库）
+gh api repos/<你>/life_vault/keys -f title=life-server -f key="$(cat secrets/vault_deploy_key.pub)" -F read_only=false
+chmod 600 secrets/vault_deploy_key   # 属主要是容器里的 bun 用户（uid 1000）
+```
+
+`docker-compose.yml` 里已经写了 `VAULT_DIR`、`VAULT_REMOTE`、`VAULT_SSH_KEY`，换成自己的仓库地址。不要知识库就删掉这几行和 secrets 挂载。nginx 要对 `/api/chat` 关缓冲（`deploy/nginx-life_sys.conf` 里有），否则对话不是流式的。
 
 容器只监听 `127.0.0.1:8787`，数据在 volume `life-data`（容器内 `/data/life.db`）。`deploy/Caddyfile` 是反向代理示例，把域名换成自己的即可，Caddy 会自动申请证书。之后电脑端把 `serverUrl` 改成 `https://你的域名`。
 
@@ -133,9 +157,22 @@ bun apps/web/e2e/settings-flow.ts # 打卡、撤销、键盘拖动、设置页
 bun apps/web/e2e/kb-chat-flow.ts  # 知识库、投喂、对话（自带静态服务器，/api 全部 mock，不需要真服务器；先 bun run build）
 ```
 
+e2e 起测试服务器时要清空模型配置，否则根目录 `.env` 的 `LLM_ANALYZER` 会因为找不到 provider 退出：`APP_PASSWORD=test-pass PORT=8899 DATABASE_PATH=/tmp/t.db LLM_PROVIDERS= LLM_ANALYZER= LLM_AGENT_CHAT= LLM_AGENT_DIGEST= VAULT_DIR= bun apps/server/src/index.ts`。
+
+Android 应用的构建、安装和首次配置见 [apps/mobile/README.md](apps/mobile/README.md)。
+
 浏览器测试用本机的 Microsoft Edge（`playwright-core` + `channel: 'msedge'`），不下载浏览器。
 
 ## 验证情况
+
+### 第二版（2026-10-27）
+
+- `bun test` 249 个全过（含知识库路径安全、SSRF、git 同步与并发、投喂、消化、对话 SSE 和确认、两家协议的流式解析和 reasoning 传回、网页 lib、手机 lib）；`bun run typecheck`、`bun run build`、`apps/mobile` 的 `tsc --noEmit` 通过。
+- 三个网页 e2e 都通过（`kb-chat-flow` 用 mock；另外两个在真实服务器上）。
+- 真实模型端到端（临时库 + 临时 vault）：投喂一段文字 → deepseek 消化 → 原稿移到 `raw/articles/`、写了 sources 和 concepts 页、更新 index 和 log、一次提交；对话里 claude 调 `kb_search` 找到这页并回答。
+- Android：release APK 构建成功（Gradle 走阿里云镜像），没在真机上跑过。
+
+### 第一版（2026-10-26）
 
 2026-10-26 在 macOS arm64、bun 1.3.8、TypeScript 7.0.2 上：
 

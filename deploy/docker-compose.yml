@@ -11,8 +11,15 @@ services:
     environment:
       DATABASE_PATH: /data/life.db
       PORT: "8787"
+      # 知识库：克隆到数据卷里，用只给 life_vault 的可写 deploy key
+      VAULT_DIR: /data/vault
+      VAULT_REMOTE: git@github.com:Idealist17/life_vault.git
+      VAULT_SSH_KEY: /run/secrets/vault_deploy_key
     volumes:
       - life-data:/data
+      # 服务器上：ssh-keygen -t ed25519 -f deploy/secrets/vault_deploy_key -N ""，公钥加到 life_vault 的 Deploy keys（勾 Allow write access）
+      # 私钥属主要是容器里的 bun 用户（uid 1000），权限 600
+      - ./secrets/vault_deploy_key:/run/secrets/vault_deploy_key:ro
       # 服务器端模型配置（可选）：
       # - ../config/llm.json:/app/config/llm.json:ro
     # 只绑本机回环，由 Caddy 反向代理对外提供 HTTPS

@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { Link } from "react-router";
 import { wikilinksToMarkdown } from "@life/shared";
 import { isMarkdownPath, kbAssetHref, kbHref, resolveRelative } from "../lib/kb.ts";
+import { SafeImg } from "./ui.tsx";
 
 /** 标题的纯文本，用作锚点 id，让 [[页面#标题]] 能跳到位置 */
 function nodeText(node: ReactNode): string {
@@ -47,7 +48,7 @@ const components: Components = {
       </a>
     );
   },
-  img: ({ node: _node, alt, ...props }) => <img alt={alt ?? ""} loading="lazy" {...props} />,
+  img: SafeImg,
   h1: heading("h1"),
   h2: heading("h2"),
   h3: heading("h3"),

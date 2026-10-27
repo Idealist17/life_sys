@@ -8,3 +8,5 @@ config/llm.json
 字幕*
 *.md
 !packages/**/*.md
+deploy/secrets
+apps/mobile

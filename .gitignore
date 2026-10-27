@@ -18,3 +18,4 @@ test-results/
 provider.md
 vault/
 .claude/worktrees/
+deploy/secrets/

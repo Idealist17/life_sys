@@ -5,7 +5,8 @@
 ## 0. 当前状态
 
 - 2026-10-26：第一版已按本文实现（shared / server / mcp / web / deploy）。验证结果见 README 末尾"验证情况"。
-- 实现时对本文的补充和解释写在第 19 节；改架构或数据模型时同步更新本文。
+- 2026-10-27：第二版加了知识库、服务器端 agent（网页/手机对话、投喂消化）和 Android 应用，设计见 `docs/plans/kb-mobile.md`，实现补充见第 20 节。
+- 实现时对本文的补充和解释写在第 19、20 节；改架构或数据模型时同步更新本文。
 
 ## 1. 用户与环境
 
@@ -305,9 +306,9 @@ SQLite 用 Bun 自带的 `bun:sqlite`，配 `drizzle-orm/bun-sqlite`。这是预
 
 - 健康数据模块（可穿戴设备、饮食、睡眠），按方法论第二节的结构做。
 - 周报、月报自动生成，以及用 Claude Code 的 hook 在会话开始时自动拉取总览。
-- 离线写入队列。
-- Capacitor 安卓壳、推送提醒。
-- 语音和图片录入。
+- 电脑端离线写入队列。（手机端第二版已做。）
+- 推送提醒。（Android 应用第二版已做，用的是 Expo / React Native，不是 Capacitor。）
+- 语音录入。（图片投喂第二版已做。）
 - 本地模型处理敏感内容。
 
 ## 19. 实现时的补充（第一版）
@@ -328,3 +329,36 @@ SQLite 用 Bun 自带的 `bun:sqlite`，配 `drizzle-orm/bun-sqlite`。这是预
 - 习惯进度：无 `end_date` 时窗口是最近 30 天（周习惯为最近 5 个自然周），当前周期还没达标时不计入应达次数；每个周期最多计 `target_count` 次。
 - 每日任务额外包含计划日期已过但没完成的一次性子目标（标 overdue）。
 - MCP 额外提供 `update_log`（补做分析写回）、`get_decision`、`consult_models`。
+
+## 20. 第二版：知识库、服务器端 agent、Android（2026-10-27）
+
+设计和取舍见 `docs/plans/kb-mobile.md`，这里只记最终实现。
+
+架构变化：
+
+```
+ 网页 / PWA ──┐                         ┌── 电脑端 Claude Code / Codex（MCP，vault/ 本地克隆）
+ Android 应用 ┤ HTTPS（cookie / Bearer）│
+              ▼                         │
+ apps/server ── REST + SSE 对话 ── 服务器端 agent（进程内复用 packages/mcp 的工具 + kb_* 工具）
+      │                                   │
+   SQLite（目标、记录、对话、消化任务）    └── /data/vault：life_vault 的克隆（git 同步，FTS5 索引）
+```
+
+- **知识库**是单独的私有仓库 `Idealist17/life_vault`，规则文件 `vault/AGENTS.md`（电脑端和服务器端 agent 共用）。服务器把它克隆到 `/data/vault`，用一把只给这个仓库、有写权限的 deploy key，每 `VAULT_SYNC_INTERVAL` 秒（默认 120）`pull --rebase` + push。读写和同步共用一把互斥锁。
+- 路径安全（`services/kb-paths.ts`）：只接受 vault 相对路径，拒绝 `..`、反斜杠、点文件、`.git`；读要求 realpath 仍在 vault 内，写不允许路径上有符号链接。服务器只能写 `wiki/`（新建或覆盖）和 `raw/`（只能新建），移动只能把 `raw/inbox/` 下的文件移到 `raw/` 的其他子目录。
+- 全文搜索：SQLite FTS5 trigram（中文可用），HEAD 变化时增量重建。
+- **投喂**：`POST /api/kb/inbox`（JSON 或 multipart，文件 ≤10MB，md/txt/png/jpeg/webp）。原稿先存进 `raw/inbox/` 并提交，再建消化任务（`kb_jobs`）在后台跑。链接由服务器抓取，SSRF 防护见 `services/kb-fetch.ts`（只允许公网地址，重定向逐跳检查；DNS rebinding 没防，接口只对登录用户开放）。
+- **消化**：`LLM_AGENT_DIGEST` 指定的模型（默认便宜的 deepseek），只拿 kb_* 工具，不能碰目标、日记、profile。按 `vault/AGENTS.md` 的 ingest 步骤写 `wiki/`，页面带 `by: server-agent`、`reviewed: false`，整个任务一次提交。服务重启时没跑完的任务标为失败，可以重试。
+- **对话**：`POST /api/chat` 返回 SSE。`LLM_AGENT_CHAT` 指定的模型（默认 claude），工具是全部 MCP 工具（进程内调用，身份是机器 `server-agent`）加 kb_* 工具。`create_goal`、`update_goal`、`update_doc` 和改状态/权重的 `adjust_progress` 必须用户在界面上点同意（`needsConfirm`，`POST /api/chat/confirm`）。一轮在后台跑完并落库，客户端断开不影响。30 分钟没有新消息的对话自动结束并写 agent 笔记（每 5 分钟扫一次）。
+- DeepSeek 思考模式带工具时必须把 `reasoning_content` 原样传回，否则 400。推理内容记在 `ChatBlock.reasoning`（只给服务器用，客户端不显示），发给 Anthropic 时丢掉。
+- 提示注入：原稿和模型输出里的外站图片在网页和手机上都不自动加载，显示成链接，防止用图片 URL 把数据带出去。
+
+数据模型增加：`kb_jobs`、`chat_conversations`、`chat_messages`（迁移 `0001_kb_chat.sql`）。契约在 `packages/shared/src/kb.ts`、`chat.ts`、`api.ts`。
+
+客户端：
+
+- 网页：知识库（目录树、搜索、`[[双链]]`、反链）、投喂、对话。手机宽度下底栏是 今日 / 目标 / 日记 / 对话 / 知识库 + 更多。
+- `apps/mobile`：Expo SDK 58 + React Native 0.88，只做 Android。不在根 workspaces 里，有自己的 `bun.lock`。Bearer token 存 secure-store；系统分享菜单可以把文字、链接、单张图片投喂进来；记录、日记、投喂有离线队列（按 `clientId` 去重）。说明见 `apps/mobile/README.md`。
+
+部署变化：镜像里加了 git、openssh-client 和 `packages/mcp`；compose 设 `VAULT_DIR=/data/vault`、`VAULT_REMOTE`、`VAULT_SSH_KEY`，私钥放 `deploy/secrets/vault_deploy_key`（gitignore）；nginx 对 `/api/chat` 关缓冲。
