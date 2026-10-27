@@ -41,8 +41,14 @@ function step(name: string) {
   console.log(`· ${name}`);
 }
 
+/** 底部标签栏导航（桌面侧边栏在手机尺寸下是隐藏的，getByRole 会自动跳过）；不在底栏上的先点「更多」 */
 async function nav(page: Page, label: string) {
-  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: label, exact: true }).click();
+  const bar = page.getByRole("navigation", { name: "主导航" });
+  const more = bar.getByRole("button", { name: "更多" });
+  await more.waitFor();
+  const link = bar.getByRole("link", { name: label, exact: true });
+  if (!(await link.isVisible())) await more.click();
+  await link.click();
 }
 
 /** 等到进度条的 aria-valuenow 等于期望值 */

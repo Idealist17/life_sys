@@ -29,3 +29,18 @@
 .md blockquote { @apply border-l-4 border-slate-300 pl-3 text-slate-600 dark:border-slate-600 dark:text-slate-400; }
 .md table { @apply border-collapse text-left; }
 .md th, .md td { @apply border border-slate-300 px-2 py-1 dark:border-slate-600; }
+.md img { @apply my-2 h-auto max-w-full rounded-lg; }
+.md hr { @apply my-4 border-slate-200 dark:border-slate-700; }
+.md del { @apply text-slate-500 dark:text-slate-400; }
+.md input[type="checkbox"] { @apply mr-1 align-middle; }
+.md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.25rem; }
+/* 宽表格在手机上横向滚动，不撑破页面 */
+.md table { @apply block max-w-full overflow-x-auto; }
+
+/* 知识库正文：字号比卡片里的摘要大一些 */
+.md-kb { @apply text-base; }
+.md-kb h1 { @apply mt-4 text-xl; }
+.md-kb h2 { @apply mt-4 text-lg; }
+.md-kb h3 { @apply mt-3 text-base; }
+
+mark { @apply rounded bg-amber-200 px-0.5 text-inherit dark:bg-amber-700/70; }

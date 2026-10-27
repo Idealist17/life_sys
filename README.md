@@ -130,6 +130,7 @@ bun run build                    # 前端构建
 bun run db:generate              # 改了 apps/server/src/db/schema.ts 后生成迁移
 bun apps/web/e2e/mobile-flow.ts  # 手机尺寸的浏览器流程（需先启动服务器，见脚本头部说明）
 bun apps/web/e2e/settings-flow.ts # 打卡、撤销、键盘拖动、设置页
+bun apps/web/e2e/kb-chat-flow.ts  # 知识库、投喂、对话（自带静态服务器，/api 全部 mock，不需要真服务器；先 bun run build）
 ```
 
 浏览器测试用本机的 Microsoft Edge（`playwright-core` + `channel: 'msedge'`），不下载浏览器。

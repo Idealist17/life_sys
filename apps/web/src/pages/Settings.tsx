@@ -73,13 +73,17 @@ function MachinesSection() {
 
   return (
     <Section title="机器与 token" id="machines">
-      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+      <p className="mb-1 text-sm text-slate-600 dark:text-slate-400">
         每台电脑一个 token，MCP 用它连接服务器。服务器按 token 记录每条信息来自哪台电脑。
+      </p>
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+        手机 app 也用 token：新建一台叫 <code className="font-mono">android</code> 的机器，把生成的 token
+        粘贴到手机 app 首次启动的设置页（服务器地址填 <code className="font-mono break-all">{window.location.origin}</code>）。
       </p>
       {created && <TokenOnce result={created} onClose={() => setCreated(null)} />}
       <Card className="mb-3">
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2" aria-label="添加机器">
-          <Field label="机器名" hint="字母、数字、点、下划线、横线，例如 macbook-home" className="min-w-48 flex-1">
+          <Field label="机器名" hint="字母、数字、点、下划线、横线，例如 macbook-home、android" className="min-w-48 flex-1">
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
           </Field>
           <Button type="submit" variant="primary" disabled={create.isPending} className="mb-5">
@@ -130,6 +134,9 @@ function MachinesSection() {
   );
 }
 
+/** 按名字猜是不是手机，只影响提示文案 */
+const isPhone = (name: string) => /android|phone|mobile|手机|ios|iphone|pixel/i.test(name);
+
 function TokenOnce({ result, onClose }: { result: CreateMachineResult; onClose: () => void }) {
   const [copied, setCopied] = useState("");
   async function copy() {
@@ -149,7 +156,9 @@ function TokenOnce({ result, onClose }: { result: CreateMachineResult; onClose: 
         「{result.machine.name}」的 token 只显示这一次
       </p>
       <p className="mt-1 text-sm text-amber-900 dark:text-amber-200">
-        关掉后无法再查看。请放进那台电脑的环境变量 LIFE_TOKEN 或 ~/.config/life_sys/config.json，不要提交到仓库。
+        {isPhone(result.machine.name)
+          ? `关掉后无法再查看。请粘贴到手机 app 的设置页，服务器地址填 ${window.location.origin}。`
+          : "关掉后无法再查看。请放进那台电脑的环境变量 LIFE_TOKEN 或 ~/.config/life_sys/config.json，不要提交到仓库。"}
       </p>
       <label className="mt-2 block">
         <span className="sr-only">token</span>

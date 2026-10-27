@@ -1,9 +1,15 @@
 // 类型化的 REST 客户端。路由契约见 packages/shared/src/api.ts。
 // 生产环境由服务器同源托管，开发时 Vite 把 /api 代理到 8787，所以一律用相对路径。
 import type { z } from "zod";
+import { createSseParser, parseChatEvent } from "@life/shared";
 import type {
   AdjustProgressInput,
   AgentNote,
+  ChatConfirmInput,
+  ChatConversation,
+  ChatConversationDetail,
+  ChatSendInput,
+  ChatStreamEvent,
   CreateDecisionInput,
   CreateGoalInput,
   CreateLogInput,
@@ -20,6 +26,12 @@ import type {
   GoalView,
   JournalEntry,
   JournalInput,
+  KbFile,
+  KbInboxInput,
+  KbJob,
+  KbJobStatus,
+  KbSearchHit,
+  KbTree,
   ListLogsQuery,
   LogEntry,
   Machine,
@@ -71,37 +83,84 @@ function qs(query?: Query): string {
   return s ? `?${s}` : "";
 }
 
+const NETWORK_ERROR = "网络连接失败，请检查服务器是否在运行";
+
+/** body 是 FormData 时按 multipart 发（浏览器自己带 boundary），否则按 JSON */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
+  const isForm = body instanceof FormData;
   try {
     res = await fetch(`/api${path}`, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || isForm ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "网络连接失败，请检查服务器是否在运行");
+    throw new ApiError(0, NETWORK_ERROR);
   }
 
   if (res.status === 401 && path !== "/auth/login") onUnauthorized?.();
 
-  if (!res.ok) {
-    let data: { error?: string; details?: unknown } | null = null;
-    try {
-      data = await res.json();
-    } catch {
-      // 非 JSON 错误体
-    }
-    throw new ApiError(res.status, data?.error ?? defaultMessage(res.status), data?.details);
-  }
+  if (!res.ok) throw await toApiError(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  let data: { error?: string; details?: unknown } | null = null;
+  try {
+    data = await res.json();
+  } catch {
+    // 非 JSON 错误体
+  }
+  return new ApiError(res.status, data?.error ?? defaultMessage(res.status), data?.details);
+}
+
+/**
+ * POST 一个返回 text/event-stream 的接口，每解析出一个 ChatStreamEvent 回调一次。
+ * 非 2xx 时抛 ApiError（不读流）；流读到一半断开时抛 status=0 的 ApiError。
+ */
+async function stream(path: string, body: unknown, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal) {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new ApiError(0, NETWORK_ERROR);
+  }
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) throw await toApiError(res);
+  if (!res.body) throw new ApiError(0, "浏览器不支持流式读取");
+
+  const parser = createSseParser((data) => {
+    const e = parseChatEvent(data);
+    if (e) onEvent(e);
+  });
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parser.push(value);
+    }
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new ApiError(0, "连接中断，回复可能不完整");
+  }
+  parser.end();
 }
 
 function defaultMessage(status: number): string {
   if (status === 401) return "未登录或登录已过期";
   if (status === 404) return "找不到该内容";
+  if (status === 409) return "操作冲突，请稍后再试";
   if (status === 429) return "请求太频繁，请稍后再试";
   if (status >= 500) return `服务器出错（${status}）`;
   return `请求失败（${status}）`;
@@ -185,6 +244,35 @@ export const api = {
   settings: () => request<Settings>("GET", "/settings"),
   updateSettings: (input: SettingsInput) => request<Settings>("PATCH", "/settings", input),
   providers: () => request<ProviderStatus[]>("GET", "/providers"),
+
+  // 知识库
+  kbTree: () => request<KbTree>("GET", "/kb/tree"),
+  kbFile: (path: string) => request<KbFile>("GET", `/kb/file${qs({ path })}`),
+  kbSearch: (q: string, limit = 30) => request<KbSearchHit[]>("GET", `/kb/search${qs({ q, limit })}`),
+  kbSync: () => request<KbTree>("POST", "/kb/sync"),
+  /** 带文件时用 multipart（字段同 JSON，digest 写成 "true"/"false"），否则 JSON */
+  kbInbox: (input: KbInboxInput, file?: File | null) => {
+    if (!file) return request<KbJob>("POST", "/kb/inbox", input);
+    const form = new FormData();
+    for (const [k, v] of Object.entries(input)) {
+      if (v !== undefined && v !== "") form.set(k, String(v));
+    }
+    form.set("file", file, file.name);
+    return request<KbJob>("POST", "/kb/inbox", form);
+  },
+  kbJobs: (query: { status?: KbJobStatus; limit?: number } = {}) => request<KbJob[]>("GET", `/kb/jobs${qs(query)}`),
+  kbJob: (id: string) => request<KbJob>("GET", `/kb/jobs/${encodeURIComponent(id)}`),
+  retryKbJob: (id: string) => request<KbJob>("POST", `/kb/jobs/${encodeURIComponent(id)}/retry`),
+
+  // 对话
+  conversations: (limit = 100) => request<ChatConversation[]>("GET", `/chat/conversations${qs({ limit })}`),
+  conversation: (id: string) => request<ChatConversationDetail>("GET", `/chat/conversations/${encodeURIComponent(id)}`),
+  endConversation: (id: string) =>
+    request<ChatConversation>("POST", `/chat/conversations/${encodeURIComponent(id)}/end`),
+  chatSend: (input: ChatSendInput, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal) =>
+    stream("/chat", input, onEvent, signal),
+  chatConfirm: (input: ChatConfirmInput, onEvent: (e: ChatStreamEvent) => void, signal?: AbortSignal) =>
+    stream("/chat/confirm", input, onEvent, signal),
 
   /** 导出全部数据，返回原始文本，由调用方触发下载 */
   exportData: async (): Promise<Blob> => {

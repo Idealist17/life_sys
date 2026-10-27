@@ -1,6 +1,7 @@
 // 基础 UI 组件。样式统一放在这里，页面里尽量只拼组件。
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { errorText } from "../api.ts";
 import { machineColor, pct } from "../lib/format.ts";
 
@@ -239,6 +240,7 @@ export function Markdown({ children }: { children: string }) {
   return (
     <div className="md">
       <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
         components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
         }}
