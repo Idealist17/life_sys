@@ -57,6 +57,22 @@ export function revokeMachine(db: Db, where: { id: string } | { name: string }, 
   db.update(t).set({ tokenHash: null, revokedAt: ts, updatedAt: ts }).where(eq(t.id, m.id)).run();
 }
 
+/**
+ * 给机器换一个新 token（旧的立即失效），返回明文。不存在就新建；已吊销的恢复。
+ * 服务器端 agent 每次启动用它拿自己的身份，明文只留在内存里。
+ */
+export function rotateToken(db: Db, name: string, now = new Date()): { machine: MachineRow; token: string } {
+  const existing = db.select().from(t).where(eq(t.name, name)).get();
+  if (!existing) return createMachine(db, name, now);
+  if (existing.kind === "web") throw new HttpError(400, "不能给 web 机器发 token");
+  const token = newToken();
+  db.update(t)
+    .set({ tokenHash: sha256(token), revokedAt: null, updatedAt: now.toISOString() })
+    .where(eq(t.id, existing.id))
+    .run();
+  return { machine: db.select().from(t).where(eq(t.id, existing.id)).get()!, token };
+}
+
 export function findByToken(db: Db, token: string): MachineRow | undefined {
   return db
     .select()

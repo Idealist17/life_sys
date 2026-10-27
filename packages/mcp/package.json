@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "bin": { "life-mcp": "./src/index.ts" },
+  "exports": {
+    "./inprocess": "./src/inprocess.ts"
+  },
   "scripts": {
     "start": "bun src/index.ts",
     "typecheck": "tsc -p tsconfig.json"

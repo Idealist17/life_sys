@@ -10,6 +10,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@life/mcp": "workspace:*",
     "@life/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.14",
