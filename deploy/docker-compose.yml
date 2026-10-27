@@ -5,6 +5,9 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        # 镜像构建时 apt 用的源，空为官方源。例：APT_MIRROR=http://mirrors.tencentyun.com docker compose build
+        APT_MIRROR: ${APT_MIRROR:-}
     image: life_sys:latest
     restart: unless-stopped
     env_file: ../.env

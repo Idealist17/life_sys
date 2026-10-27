@@ -14,7 +14,10 @@ RUN bun run --cwd apps/web build
 FROM oven/bun:1.3.8 AS runtime
 WORKDIR /app
 # 知识库（life_vault）用 git 同步，走 ssh deploy key
-RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client ca-certificates \
+# 国内服务器拉 deb.debian.org 很慢：docker-compose.yml 里传 APT_MIRROR（例如腾讯云内网 http://mirrors.tencentyun.com）
+ARG APT_MIRROR=
+RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+    && apt-get update && apt-get install -y --no-install-recommends git openssh-client ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=8787 \
