@@ -171,6 +171,7 @@ Android 应用的构建、安装和首次配置见 [apps/mobile/README.md](apps/
 - 三个网页 e2e 都通过（`kb-chat-flow` 用 mock；另外两个在真实服务器上）。
 - 真实模型端到端（临时库 + 临时 vault）：投喂一段文字 → deepseek 消化 → 原稿移到 `raw/articles/`、写了 sources 和 concepts 页、更新 index 和 log、一次提交；对话里 claude 调 `kb_search` 找到这页并回答。
 - Android：release APK 构建成功（Gradle 走阿里云镜像），没在真机上跑过。
+- 线上（2026-10-28，tc）：镜像构建时 apt 走腾讯云内网源（`APT_MIRROR`，官方源会卡住）；容器启动后用可写 deploy key 克隆 life_vault；HTTPS 下知识库目录树、中文全文搜索正常；对话经 nginx 是流式的（首个事件 0.3s，工具调用 3s，回答 5s）；投喂一段文字后 deepseek 消化、提交并推到 life_vault。第一次线上消化失败过：每次调用 4096 的输出上限被思考模式的推理用完，已改成消化 32k、对话 8k，截断会明确报错。
 
 ### 第一版（2026-10-26）
 
