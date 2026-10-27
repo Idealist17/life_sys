@@ -54,7 +54,7 @@ beforeAll(() => {
       cookieSecure: false,
       providers: [],
       analyzer: null,
-      webDist: null,
+      webDist: null, vault: { dir: null, remote: null, syncIntervalSec: 0 }, agent: { chat: null, digest: null },
     },
   });
   server = Bun.serve({ port: 0, fetch: app.fetch });

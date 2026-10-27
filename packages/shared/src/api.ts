@@ -44,6 +44,24 @@
 // GET    /api/providers                       -                          ProviderStatus[]（不含 apiKey）
 // GET    /api/overview                        -                          Overview
 // GET    /api/export                          -                          ExportData（JSON 下载）
+//
+// 知识库（vault 的服务器克隆；类型见 kb.ts）。路径一律 vault 相对路径。
+// GET    /api/kb/tree                         -                          KbTree
+// GET    /api/kb/file?path=                   -                          KbFile（.md 以外 400）
+// GET    /api/kb/asset?path=                  -                          文件原始字节（图片等）
+// GET    /api/kb/search?q&limit               -                          KbSearchHit[]
+// POST   /api/kb/sync                         -                          KbTree（立即 git pull）
+// POST   /api/kb/inbox                        kbInboxInput（JSON 或 multipart，可带 file） KbJob（201；digest=false 时 status=done）
+// GET    /api/kb/jobs?status&limit            -                          KbJob[]
+// GET    /api/kb/jobs/:id                     -                          KbJob
+// POST   /api/kb/jobs/:id/retry               -                          KbJob（只能重试 failed）
+//
+// 服务器端 agent 对话（类型见 chat.ts）。
+// POST   /api/chat                            chatSendInput              text/event-stream（ChatStreamEvent）
+// POST   /api/chat/confirm                    chatConfirmInput           text/event-stream（继续被确认打断的那一轮）
+// GET    /api/chat/conversations?limit        -                          ChatConversation[]
+// GET    /api/chat/conversations/:id          -                          ChatConversationDetail
+// POST   /api/chat/conversations/:id/end      -                          ChatConversation（写 agent 笔记）
 
 import type { Goal, GoalView, LogEntry, ProgressEvent } from "./schemas.ts";
 

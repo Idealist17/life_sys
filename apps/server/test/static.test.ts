@@ -15,7 +15,7 @@ test("托管前端产物，SPA 回落到 index.html，/api 未知路径仍是 JS
   const { db } = openDatabase(":memory:");
   const { app } = createApp({
     db,
-    config: { password: "x", timeZone: "Asia/Shanghai", dayStartHour: 0, cookieSecure: false, providers: [], analyzer: null, webDist: dist },
+    config: { password: "x", timeZone: "Asia/Shanghai", dayStartHour: 0, cookieSecure: false, providers: [], analyzer: null, webDist: dist, vault: { dir: null, remote: null, syncIntervalSec: 0 }, agent: { chat: null, digest: null } },
   });
 
   const js = await app.request("/assets/app.js");

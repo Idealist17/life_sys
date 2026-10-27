@@ -16,3 +16,4 @@ test-results/
 .claude/*.lock
 .claude/settings.local.json
 provider.md
+vault/

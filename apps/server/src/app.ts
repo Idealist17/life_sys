@@ -13,6 +13,9 @@ import { journalRoutes } from "./routes/journal.ts";
 import { logRoutes } from "./routes/logs.ts";
 import { noteRoutes } from "./routes/notes.ts";
 import { systemRoutes } from "./routes/system.ts";
+import { chatRoutes } from "./routes/chat.ts";
+import { kbRoutes } from "./routes/kb.ts";
+import type { DigestRunner, KbService } from "./services/kb-types.ts";
 import { fetchLlm, type LlmClient } from "./services/llm.ts";
 
 export interface CreateAppOptions {
@@ -21,6 +24,9 @@ export interface CreateAppOptions {
   llm?: LlmClient;
   /** 测试用：固定"现在" */
   now?: () => Date;
+  kb?: KbService | null;
+  /** 消化原稿的实现需要 ctx（模型、自调用），所以传工厂 */
+  makeDigest?: (ctx: Ctx) => DigestRunner | null;
 }
 
 export function createApp(opts: CreateAppOptions) {
@@ -31,7 +37,11 @@ export function createApp(opts: CreateAppOptions) {
     llm: opts.llm ?? fetchLlm,
     now: opts.now ?? (() => new Date()),
     background,
+    kb: opts.kb ?? null,
+    digest: null,
+    selfFetch: async (req) => app.fetch(req),
   };
+  ctx.digest = opts.makeDigest?.(ctx) ?? null;
 
   const app = new Hono<AppEnv>();
 
@@ -44,7 +54,7 @@ export function createApp(opts: CreateAppOptions) {
   });
 
   app.use("/api/*", requireAuth(ctx));
-  for (const routes of [systemRoutes, goalRoutes, logRoutes, journalRoutes, decisionRoutes, noteRoutes]) {
+  for (const routes of [systemRoutes, goalRoutes, logRoutes, journalRoutes, decisionRoutes, noteRoutes, kbRoutes, chatRoutes]) {
     app.route("/api", routes(ctx));
   }
   app.all("/api/*", (c) => c.json({ error: "接口不存在" }, 404));

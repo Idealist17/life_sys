@@ -33,6 +33,8 @@ export function setup(opts: { providers?: ProviderConfig[]; llm?: FakeLlm; now?:
     providers: opts.providers ?? [],
     analyzer: null,
     webDist: null,
+    vault: { dir: null, remote: null, syncIntervalSec: 0 },
+    agent: { chat: null, digest: null },
   };
   const llm = opts.llm ?? new FakeLlm();
   const { app, idle } = createApp({ db, config, llm, now: opts.now });

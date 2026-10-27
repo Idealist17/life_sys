@@ -9,6 +9,7 @@ import {
   text,
 } from "drizzle-orm/sqlite-core";
 import type {
+  ChatBlock,
   DecisionOption,
   LogAnalysis,
   OpinionContent,
@@ -210,3 +211,55 @@ export const docs = sqliteTable("docs", {
   machineId: text("machine_id").references(() => machines.id),
   ...timestamps,
 });
+
+// ---------- 知识库消化任务 ----------
+// 全文索引 kb_fts（FTS5 trigram）是派生数据，由 services/kb 在启动时建，不在这里声明。
+
+export const kbJobs = sqliteTable(
+  "kb_jobs",
+  {
+    id: text("id").primaryKey(),
+    status: text("status", { enum: ["queued", "running", "done", "failed"] }).notNull(),
+    rawPath: text("raw_path").notNull(),
+    title: text("title").notNull(),
+    changedPaths: text("changed_paths", { mode: "json" }).$type<string[]>().notNull(),
+    commit: text("commit"),
+    error: text("error"),
+    machineId: text("machine_id")
+      .notNull()
+      .references(() => machines.id),
+    clientId: text("client_id").unique(),
+    finishedAt: text("finished_at"),
+    ...timestamps,
+  },
+  (t) => [index("kb_jobs_status_idx").on(t.status)],
+);
+
+// ---------- 服务器端 agent 对话 ----------
+
+export const chatConversations = sqliteTable("chat_conversations", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  status: text("status", { enum: ["active", "ended"] }).notNull().default("active"),
+  noteId: text("note_id").references(() => agentNotes.id),
+  machineId: text("machine_id")
+    .notNull()
+    .references(() => machines.id),
+  ...timestamps,
+});
+
+export const chatMessages = sqliteTable(
+  "chat_messages",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => chatConversations.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    blocks: text("blocks", { mode: "json" }).$type<ChatBlock[]>().notNull(),
+    provider: text("provider"),
+    clientId: text("client_id").unique(),
+    ...timestamps,
+  },
+  (t) => [index("chat_messages_conversation_idx").on(t.conversationId, t.createdAt)],
+);

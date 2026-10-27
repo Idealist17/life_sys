@@ -8,6 +8,13 @@
       "when": 1793009062641,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1793099646410,
+      "tag": "0001_kb_chat",
+      "breakpoints": true
     }
   ]
 }

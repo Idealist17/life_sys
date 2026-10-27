@@ -2,6 +2,7 @@
 import { dayOf, type EntrySource, type EventSource } from "@life/shared";
 import type { AppConfig } from "./config.ts";
 import type { Db, schema } from "./db/index.ts";
+import type { DigestRunner, KbService } from "./services/kb-types.ts";
 import type { LlmClient } from "./services/llm.ts";
 
 export type MachineRow = typeof schema.machines.$inferSelect;
@@ -34,6 +35,12 @@ export interface Ctx {
   llm: LlmClient;
   now: () => Date;
   background: Background;
+  /** 知识库；config.vault.dir 为 null 时没有 */
+  kb: KbService | null;
+  /** 消化原稿；没配置模型时没有，投喂只存原稿 */
+  digest: DigestRunner | null;
+  /** 进程内调用本服务的 API（服务器端 agent 复用 MCP 工具时用），不走网络 */
+  selfFetch: (req: Request) => Promise<Response>;
 }
 
 export const nowIso = (ctx: Ctx) => ctx.now().toISOString();
