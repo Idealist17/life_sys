@@ -13,7 +13,9 @@ export interface LlmRequest {
 export type LlmContent =
   | { type: "text"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; callId: string; output: string; isError?: boolean };
+  | { type: "tool_result"; callId: string; output: string; isError?: boolean }
+  /** 思考模式的推理内容（DeepSeek 的 reasoning_content）。带工具的请求必须原样传回，否则 400；Anthropic 请求里丢掉 */
+  | { type: "reasoning"; text: string };
 
 /** user 消息放 text / tool_result，assistant 消息放 text / tool_call */
 export interface LlmMessage {
@@ -46,6 +48,8 @@ export type LlmStopReason = "end" | "tool_use" | "max_tokens" | "other";
 export type LlmStreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
+  /** 本次调用的完整推理内容，在 tool_call 和 stop 之前产出一次（只有返回 reasoning_content 的渠道才有） */
+  | { type: "reasoning"; text: string }
   | { type: "stop"; reason: LlmStopReason; usage: LlmUsage };
 
 export interface LlmClient {
@@ -161,17 +165,20 @@ function cleanSchema(s: Record<string, unknown>): Record<string, unknown> {
 }
 
 export function toAnthropicBody(p: ProviderConfig, req: LlmStreamRequest) {
-  const messages = normalizeMessages(req.messages).map((m) => ({
+  const withoutReasoning = req.messages.map((m) => ({ role: m.role, content: m.content.filter((c) => c.type !== "reasoning") }));
+  const messages = normalizeMessages(withoutReasoning).map((m) => ({
     role: m.role,
     // tool_result 必须排在 user 消息最前面
     content: [...m.content]
       .sort((a, b) => Number(b.type === "tool_result") - Number(a.type === "tool_result"))
-      .map((c) =>
+      .flatMap((c): Array<Record<string, unknown>> =>
         c.type === "text"
-          ? { type: "text", text: c.text }
+          ? [{ type: "text", text: c.text }]
           : c.type === "tool_call"
-            ? { type: "tool_use", id: c.id, name: c.name, input: c.input }
-            : { type: "tool_result", tool_use_id: c.callId, content: c.output || "（空）", ...(c.isError ? { is_error: true } : {}) },
+            ? [{ type: "tool_use", id: c.id, name: c.name, input: c.input }]
+            : c.type === "tool_result"
+              ? [{ type: "tool_result", tool_use_id: c.callId, content: c.output || "（空）", ...(c.isError ? { is_error: true } : {}) }]
+              : [],
       ),
   }));
   return {
@@ -192,9 +199,11 @@ export function toOpenAiBody(p: ProviderConfig, req: LlmStreamRequest) {
     const text = m.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n\n");
     if (m.role === "assistant") {
       const calls = m.content.flatMap((c) => (c.type === "tool_call" ? [c] : []));
+      const reasoning = m.content.flatMap((c) => (c.type === "reasoning" ? [c.text] : []));
       messages.push({
         role: "assistant",
         content: text || null,
+        ...(reasoning.length ? { reasoning_content: reasoning.join("\n\n") } : {}),
         ...(calls.length
           ? {
               tool_calls: calls.map((c) => ({
@@ -323,6 +332,7 @@ export async function* parseOpenAiStream(data: AsyncIterable<string>): AsyncGene
   let reason: LlmStopReason | null = null;
   let finished = false;
   const calls = new Map<number, { id: string; name: string; args: string }>();
+  let reasoning: string | null = null;
   for await (const raw of data) {
     if (raw.trim() === "[DONE]") {
       finished = true;
@@ -341,6 +351,7 @@ export async function* parseOpenAiStream(data: AsyncIterable<string>): AsyncGene
     }
     for (const ch of ev.choices ?? []) {
       const d = ch.delta ?? {};
+      if (typeof d.reasoning_content === "string") reasoning = (reasoning ?? "") + d.reasoning_content;
       if (typeof d.content === "string" && d.content) yield { type: "text", text: d.content };
       for (const tc of d.tool_calls ?? []) {
         // 个别兼容渠道不给 index：有 id 的算新调用，没有的接到上一条
@@ -355,6 +366,7 @@ export async function* parseOpenAiStream(data: AsyncIterable<string>): AsyncGene
     }
   }
   if (!finished && reason === null) throw new Error("模型流式响应中途断开");
+  if (reasoning !== null) yield { type: "reasoning", text: reasoning };
   for (const [i, c] of [...calls.entries()].sort((a, b) => a[0] - b[0])) {
     if (!c.name) continue;
     yield { type: "tool_call", id: c.id || `call_${i}`, name: c.name, input: parseToolInput(c.args) };

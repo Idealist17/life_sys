@@ -4,6 +4,8 @@ import { createApp } from "./app.ts";
 import { openDatabase } from "./db/index.ts";
 import { createKbService, type KbServiceImpl } from "./services/kb.ts";
 import { recoverKbJobs } from "./services/kb-inbox.ts";
+import { makeDigest } from "./services/agent-digest.ts";
+import { sweepIdleConversations } from "./services/agent-chat.ts";
 
 loadRootEnv();
 
@@ -55,7 +57,23 @@ if (config.vault.dir) {
   console.log("知识库：未配置（VAULT_DIR 为空）");
 }
 
-const { app } = createApp({ db, config, kb });
+const { app, ctx } = createApp({ db, config, kb, makeDigest });
+
+// 30 分钟没新消息的对话自动结束并写笔记；每 5 分钟扫一次
+let sweeping = false;
+setInterval(async () => {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    const n = await sweepIdleConversations(ctx);
+    if (n) console.log(`[chat] 自动结束 ${n} 个闲置对话`);
+  } catch (err) {
+    console.error("[chat] 扫描闲置对话失败：", err);
+  } finally {
+    sweeping = false;
+  }
+}, 5 * 60_000);
+
 const port = Number(process.env.PORT || 8787);
 
 const server = Bun.serve({ port, fetch: app.fetch });

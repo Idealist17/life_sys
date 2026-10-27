@@ -15,10 +15,15 @@ export const toolCallStatus = z.enum([
 ]);
 export type ToolCallStatus = z.infer<typeof toolCallStatus>;
 
+/**
+ * reasoning：产出这一块的那次模型调用的推理内容（只记在那次调用的第一块上）。
+ * 服务器内部用（DeepSeek 思考模式带工具时必须传回），客户端不显示。
+ */
 export type ChatBlock =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; reasoning?: string }
   | {
       type: "tool_call";
+      reasoning?: string;
       /** 模型给的调用 id */
       id: string;
       name: string;

@@ -77,8 +77,10 @@ export function blocksToMessages(blocks: ChatBlock[]): LlmMessage[] {
     results = [];
   };
   for (const b of blocks) {
+    // 带 reasoning 的块是新一次模型调用的开头：上一次调用的工具结果先收尾，推理内容跟着它的 assistant 消息走
+    if (results.length && (b.type === "text" || b.reasoning !== undefined)) flush();
+    if (b.reasoning !== undefined) assistant.push({ type: "reasoning", text: b.reasoning });
     if (b.type === "text") {
-      if (results.length) flush();
       assistant.push({ type: "text", text: b.text });
     } else {
       assistant.push({ type: "tool_call", id: b.id, name: b.name, input: b.input });
@@ -152,6 +154,7 @@ export async function runAgentLoop(o: LoopOptions): Promise<LoopResult> {
   for (;;) {
     const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
     let textBlock: Extract<ChatBlock, { type: "text" }> | null = null;
+    let reasoning: string | undefined;
     const stream = o.llm.stream(o.provider, {
       system: o.system,
       messages: [...o.history, ...blocksToMessages(o.blocks)],
@@ -168,10 +171,13 @@ export async function runAgentLoop(o: LoopOptions): Promise<LoopResult> {
         hooks.onText?.(ev.text);
       } else if (ev.type === "tool_call") {
         calls.push(ev);
+      } else if (ev.type === "reasoning") {
+        reasoning = ev.text;
       } else {
         tokens += ev.usage.inputTokens + ev.usage.outputTokens;
       }
     }
+    if (textBlock && reasoning !== undefined) textBlock.reasoning = reasoning;
     if (textBlock) hooks.onCheckpoint?.();
     if (!calls.length) return limitHit ? { status: "limit", reason: limitHit } : { status: "done" };
 
@@ -182,6 +188,8 @@ export async function runAgentLoop(o: LoopOptions): Promise<LoopResult> {
       for (let i = 2; !id || usedIds.has(id); i++) id = `${c.id || "call"}_${i}`;
       usedIds.add(id);
       const b: ToolCallBlock = { type: "tool_call", id, name: c.name, input: c.input, status: "running", output: null };
+      // 没有文本块时推理内容记在这次调用的第一个工具调用上
+      if (!textBlock && reasoning !== undefined && calls[0] === c) b.reasoning = reasoning;
       o.blocks.push(b);
       if (limitHit) {
         b.status = "error";

@@ -182,6 +182,28 @@ describe("OpenAI 流", () => {
     expect(events[0]).toEqual({ type: "text", text: "ok" });
   });
 
+  test("reasoning_content 攒齐后在 tool_call 前产出，请求体原样传回，Anthropic 丢掉", async () => {
+    const body = sseText(
+      [
+        { choices: [{ delta: { reasoning_content: "先" } }] },
+        { choices: [{ delta: { reasoning_content: "查" } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "kb_search", arguments: "{}" } }] }, finish_reason: "tool_calls" }] },
+      ],
+      true,
+    );
+    const events = await collect(streamLlm(openai, { system: "", messages: history }, fakeFetch(body)));
+    expect(events.map((e) => e.type)).toEqual(["reasoning", "tool_call", "stop"]);
+    expect(events[0]).toEqual({ type: "reasoning", text: "先查" });
+
+    const msgs: LlmMessage[] = [
+      { role: "user", content: [{ type: "text", text: "q" }] },
+      { role: "assistant", content: [{ type: "reasoning", text: "先查" }, { type: "tool_call", id: "c1", name: "kb_search", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", callId: "c1", output: "无" }] },
+    ];
+    expect(toOpenAiBody(openai, { system: "S", messages: msgs }).messages[2]).toMatchObject({ role: "assistant", reasoning_content: "先查" });
+    expect(JSON.stringify(toAnthropicBody(anthropic, { system: "S", messages: msgs }).messages)).not.toContain("先查");
+  });
+
   test("请求体：system 在最前，tool_calls 带 JSON 字符串参数，结果是 tool 消息", () => {
     const b = toOpenAiBody(openai, {
       system: "S",

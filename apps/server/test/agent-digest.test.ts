@@ -135,6 +135,21 @@ describe("小工具", () => {
     expect(out).toContain("## 未决决策\n\n（无）");
   });
 
+  test("blocksToMessages：带 reasoning 的工具调用开始新一轮，推理内容跟着走", () => {
+    const msgs = blocksToMessages([
+      { type: "tool_call", id: "a", name: "x", input: {}, status: "done", output: "1", reasoning: "r1" },
+      { type: "tool_call", id: "b", name: "y", input: {}, status: "done", output: "2", reasoning: "r2" },
+      { type: "text", text: "结论", reasoning: "r3" },
+    ]);
+    expect(msgs).toEqual([
+      { role: "assistant", content: [{ type: "reasoning", text: "r1" }, { type: "tool_call", id: "a", name: "x", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", callId: "a", output: "1", isError: false }] },
+      { role: "assistant", content: [{ type: "reasoning", text: "r2" }, { type: "tool_call", id: "b", name: "y", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", callId: "b", output: "2", isError: false }] },
+      { role: "assistant", content: [{ type: "reasoning", text: "r3" }, { type: "text", text: "结论" }] },
+    ]);
+  });
+
   test("blocksToMessages：工具调用后的文本开始新一轮 assistant", () => {
     const msgs = blocksToMessages([
       { type: "text", text: "先查" },
