@@ -12,6 +12,9 @@ import { DecisionsPage } from "./pages/Decisions.tsx";
 import { DecisionDetailPage } from "./pages/DecisionDetail.tsx";
 import { NotesPage } from "./pages/Notes.tsx";
 import { SettingsPage } from "./pages/Settings.tsx";
+import { KbPage } from "./pages/Kb.tsx";
+import { InboxPage } from "./pages/Inbox.tsx";
+import { ChatPage } from "./pages/Chat.tsx";
 
 function makeClient() {
   return new QueryClient({
@@ -40,8 +43,11 @@ export function App() {
     return () => setUnauthorizedHandler(null);
   }, [client, navigate]);
 
-  // 切换页面时把焦点移到主内容，方便读屏用户
+  // 切换页面时把焦点移到主内容，方便读屏用户。
+  // 页面自己改 URL（例如新对话拿到 id）时带 state.keepFocus，不抢输入框的焦点
+  const keepFocus = (location.state as { keepFocus?: boolean } | null)?.keepFocus === true;
   useEffect(() => {
+    if (keepFocus) return;
     document.getElementById("main")?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, [location.pathname]);
@@ -59,6 +65,10 @@ export function App() {
           <Route path="decisions/:id" element={<DecisionDetailPage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="kb/*" element={<KbPage />} />
+          <Route path="inbox" element={<InboxPage />} />
+          {/* 一条可选参数的路由：/chat → /chat/:id 时组件不重新挂载，正在读的流不断 */}
+          <Route path="chat/:id?" element={<ChatPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
