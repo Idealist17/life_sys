@@ -9,6 +9,8 @@ import { kbReadTools, kbWriteTools } from "./agent-tools.ts";
 
 /** 原稿喂给模型的最大字数，更长的让模型用 kb_read 分段读 */
 const RAW_MAX = 60_000;
+/** 消化时每次模型调用的输出上限 */
+const DIGEST_MAX_OUTPUT_TOKENS = 32_000;
 
 export function buildDigestSystem(ctx: Ctx, rules: string, index: string | null, input: DigestInput): string {
   return `# 运行环境
@@ -73,10 +75,18 @@ export function makeDigest(ctx: Ctx): DigestRunner | null {
       history: [{ role: "user", content: [{ type: "text", text: user }] }],
       blocks,
       tools,
+      // 一次 kb_write 要带整页内容，加上思考模式的推理，4k 不够
+      maxOutputTokens: DIGEST_MAX_OUTPUT_TOKENS,
     });
     if (!writer.touched.length) {
       const said = blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").slice(0, 300);
-      throw new Error(`模型没有写任何文件${result.status === "limit" ? `（${result.reason}）` : ""}${said ? `：${said}` : ""}`);
+      // 调过哪些工具、结果如何，方便排查（只取前几条，输出截短）
+      const calls = blocks
+        .flatMap((b) => (b.type === "tool_call" ? [`${b.name}(${JSON.stringify(b.input).slice(0, 80)}) → ${b.status}${b.status === "error" ? `：${(b.output ?? "").slice(0, 120)}` : ""}`] : []))
+        .slice(0, 8);
+      throw new Error(
+        `模型没有写任何文件${result.status === "limit" ? `（${result.reason}）` : ""}${said ? `：${said}` : ""}${calls.length ? `\n工具调用：\n${calls.join("\n")}` : "（没有调用工具）"}`,
+      );
     }
   };
 }

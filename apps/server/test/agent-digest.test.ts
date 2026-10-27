@@ -109,6 +109,18 @@ describe("makeDigest", () => {
     await expect(digest!({ jobId: "j", rawPath: "raw/inbox/none.md", title: "t" }, kb.writer())).rejects.toThrow("原稿不存在");
   });
 
+  test("输出被 max_tokens 截断：报错里写明截断和调过的工具；消化用更大的输出上限", async () => {
+    const { kb, llm, digest } = env();
+    llm.script.push(
+      [FakeLlm.call("kb_read", { path: "wiki/index.md" }, "r")],
+      [{ type: "reasoning", text: "想了很久" }, { type: "stop", reason: "max_tokens", usage: { inputTokens: 10, outputTokens: 32000 } }],
+    );
+    const err = await digest!({ jobId: "j", rawPath: RAW, title: "t" }, kb.writer()).catch((e: Error) => e);
+    expect(String(err)).toContain("被截断");
+    expect(String(err)).toContain("kb_read");
+    expect(llm.streams[0]!.maxTokens).toBeGreaterThan(8192);
+  });
+
   test("没配 LLM_AGENT_DIGEST 时用第一家", async () => {
     const kb = vault();
     const llm = new FakeLlm();

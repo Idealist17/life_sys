@@ -9,8 +9,8 @@ export type ToolCallBlock = Extract<ChatBlock, { type: "tool_call" }>;
 
 /** 每轮（一条用户消息或一次确认之后）最多执行的工具调用次数 */
 export const MAX_TOOL_CALLS = 20;
-/** 每次模型调用的输出上限 */
-export const MAX_OUTPUT_TOKENS = 4096;
+/** 每次模型调用的输出上限（对话）。思考模式下推理内容也算在里面 */
+export const MAX_OUTPUT_TOKENS = 8192;
 /** 一轮里输入 + 输出 token 合计上限，防止失控烧钱 */
 export const MAX_ROUND_TOKENS = 400_000;
 /** 单个工具结果喂回模型的最大字数 */
@@ -115,6 +115,8 @@ export interface LoopOptions {
   needsConfirm?: (name: string, input: Record<string, unknown>) => boolean;
   hooks?: LoopHooks;
   maxToolCalls?: number;
+  /** 每次模型调用的输出上限，默认 MAX_OUTPUT_TOKENS */
+  maxOutputTokens?: number;
 }
 
 export type LoopResult =
@@ -144,6 +146,7 @@ export async function executeCall(tools: ToolSet, b: ToolCallBlock, hooks?: Loop
 
 export async function runAgentLoop(o: LoopOptions): Promise<LoopResult> {
   const max = o.maxToolCalls ?? MAX_TOOL_CALLS;
+  const maxOutput = o.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
   const hooks = o.hooks ?? {};
   const usedIds = new Set(o.blocks.flatMap((b) => (b.type === "tool_call" ? [b.id] : [])));
   for (const m of o.history) for (const c of m.content) if (c.type === "tool_call") usedIds.add(c.id);
@@ -155,11 +158,12 @@ export async function runAgentLoop(o: LoopOptions): Promise<LoopResult> {
     const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
     let textBlock: Extract<ChatBlock, { type: "text" }> | null = null;
     let reasoning: string | undefined;
+    let stop: string | undefined;
     const stream = o.llm.stream(o.provider, {
       system: o.system,
       messages: [...o.history, ...blocksToMessages(o.blocks)],
       tools: o.tools.defs,
-      maxTokens: MAX_OUTPUT_TOKENS,
+      maxTokens: maxOutput,
     });
     for await (const ev of stream) {
       if (ev.type === "text") {
@@ -175,10 +179,13 @@ export async function runAgentLoop(o: LoopOptions): Promise<LoopResult> {
         reasoning = ev.text;
       } else {
         tokens += ev.usage.inputTokens + ev.usage.outputTokens;
+        stop = ev.reason;
       }
     }
     if (textBlock && reasoning !== undefined) textBlock.reasoning = reasoning;
     if (textBlock) hooks.onCheckpoint?.();
+    // 输出被 max_tokens 截断且没产出工具调用（思考模式的推理也算输出）：不能当作正常结束
+    if (!calls.length && stop === "max_tokens") return { status: "limit", reason: `模型输出超过 ${maxOutput} token 被截断` };
     if (!calls.length) return limitHit ? { status: "limit", reason: limitHit } : { status: "done" };
 
     const awaiting: string[] = [];
