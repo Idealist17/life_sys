@@ -1,0 +1,22 @@
+// 可选：Maven Central 连不上时（国内网络常见：TLS 握手被断开）把阿里云镜像排到最前面。
+// 只对这一次构建生效，不改 ~/.gradle 和 android/：
+//   cd android && ./gradlew assembleRelease -I ../scripts/gradle-mirrors.init.gradle
+def MIRRORS = [
+  "https://maven.aliyun.com/repository/google",
+  "https://maven.aliyun.com/repository/central",
+  "https://maven.aliyun.com/repository/gradle-plugin",
+]
+
+def addMirrors = { repos ->
+  MIRRORS.each { u -> repos.maven { url = u } }
+}
+
+beforeSettings { settings ->
+  addMirrors(settings.pluginManagement.repositories)
+  addMirrors(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects {
+  addMirrors(buildscript.repositories)
+  addMirrors(repositories)
+}

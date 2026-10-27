@@ -1,0 +1,16 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    "types": ["bun"],
+    "paths": {
+      // @life/shared 直接用源码（不进 node_modules），见 metro.config.js
+      "@life/shared": ["../../packages/shared/src/index.ts"],
+      // shared 里 import 的 zod 也指向本目录这一份，避免两份类型
+      "zod": ["./node_modules/zod"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "expo-env.d.ts"]
+}
