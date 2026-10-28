@@ -4,6 +4,7 @@ import {
   buildGoalTree,
   computeHabitStats,
   dailyTasks,
+  habitCompletion,
   parentProgress,
   quadrantFlags,
   quadrantOf,
@@ -87,6 +88,7 @@ describe("子目标进度", () => {
     const s = computeHabitStats(g, days("2026-10-01", 15), TODAY);
     expect(s.expected).toBe(30);
     expect(s.achieved).toBe(15);
+    expect(s.adherence).toBe(0.5);
     expect(subgoalProgress(g, days("2026-10-01", 15), TODAY)).toBe(0.5);
   });
 
@@ -98,12 +100,13 @@ describe("子目标进度", () => {
     expect(s.windowStart).toBe("2026-09-27");
     expect(s.expected).toBe(29);
     expect(s.achieved).toBe(29);
+    expect(s.adherence).toBe(1);
     expect(s.streak).toBe(29);
     expect(s.currentPeriodDone).toBe(false);
-    expect(subgoalProgress(g, logs, TODAY)).toBe(1);
     // 今天也打卡后
     const s2 = computeHabitStats(g, [...logs, { date: TODAY, amount: null }], TODAY);
     expect(s2.expected).toBe(30);
+    expect(s2.adherence).toBe(1);
     expect(s2.streak).toBe(30);
   });
 
@@ -113,6 +116,7 @@ describe("子目标进度", () => {
     expect(s.windowStart).toBe("2026-10-22");
     expect(s.expected).toBe(5);
     expect(s.achieved).toBe(5);
+    expect(s.adherence).toBe(1);
     // 开始日之前的记录不算连续
     expect(s.streak).toBe(5);
   });
@@ -127,6 +131,7 @@ describe("子目标进度", () => {
     // 24: 2/2, 25: 1/2, 26（今天，未打卡）不计
     expect(s.expected).toBe(4);
     expect(s.achieved).toBe(3);
+    expect(s.adherence).toBe(3 / 4);
     expect(s.streak).toBe(0);
   });
 
@@ -146,12 +151,14 @@ describe("子目标进度", () => {
     expect(s.windowStart).toBe("2026-09-28");
     expect(s.expected).toBe(13);
     expect(s.achieved).toBe(7);
+    expect(s.adherence).toBe(7 / 13);
   });
 
   test("habit 未开始", () => {
     const g = goal({ kind: "habit", period: "day", targetCount: 1, startDate: "2026-11-01" });
     const s = computeHabitStats(g, [], TODAY);
     expect(s.expected).toBe(0);
+    expect(s.adherence).toBe(0);
     expect(subgoalProgress(g, [], TODAY)).toBe(0);
   });
 
@@ -227,6 +234,7 @@ describe("目标树与每日任务", () => {
     period: "day",
     targetCount: 1,
     startDate: "2026-10-20",
+    endDate: TODAY, // 计划内全部打完，完成度才是 1
     weight: 1,
   });
   const once = goal({ id: "o", parentId: "p", kind: "one_time", plannedDate: TODAY });
@@ -253,6 +261,148 @@ describe("目标树与每日任务", () => {
     expect(l.overdue).toBe(true);
     const h = dailyTasks(tree, TODAY).find((t) => t.goalId === "h")!;
     expect(h.done).toBe(true);
+  });
+});
+
+describe("习惯完成度与父目标汇总", () => {
+  const today = "2026-10-28";
+  const due = "2027-03-31";
+  const logs: HabitLog[] = [{ date: "2026-10-27", amount: 1 }];
+
+  function weeklyHabit(over: Partial<Goal> = {}): Goal {
+    return goal({
+      id: "review",
+      parentId: "offer",
+      title: "技术复习",
+      kind: "habit",
+      period: "week",
+      targetCount: 5,
+      startDate: "2026-10-27",
+      weight: 2,
+      ...over,
+    });
+  }
+
+  test("无 endDate：一次打卡的完成度是 1/115，遵守率仍是滚动窗口的 100%", () => {
+    const g = weeklyHabit();
+    const weeks = diffDays(weekStart("2026-10-27"), weekStart(due)) / 7 + 1;
+    expect(weeks).toBe(23);
+    const stats = computeHabitStats(g, logs, today);
+    expect(stats.adherence).toBe(1);
+    expect(habitCompletion(g, logs, today, due)).toBe(1 / (weeks * 5));
+    expect(subgoalProgress(g, logs, today, due)).toBe(1 / 115);
+    // 没有父目标截止日期时完成度为 0，不把遵守率当成进度
+    expect(habitCompletion(g, logs, today, null)).toBeNull();
+    expect(subgoalProgress(g, logs, today)).toBe(0);
+
+    const parent = goal({ id: "offer", dueDate: due, manualProgress: 0 });
+    const filler = goal({
+      id: "rest",
+      parentId: "offer",
+      kind: "one_time",
+      weight: 8,
+    });
+    const tree = buildGoalTree([parent, g, filler], new Map([["review", logs]]), today);
+    const child = tree[0]!.children.find((c) => c.id === "review")!;
+    expect(child.progress).toBeCloseTo(1 / 115, 12);
+    expect(child.habit!.adherence).toBe(1);
+    // 权重 2/10
+    expect(tree[0]!.progress).toBeCloseTo((2 / 10) * (1 / 115), 12);
+    expect(tree[0]!.progress).toBeCloseTo(0.00174, 5);
+  });
+
+  test("8 个细分目标、总权重 10：一次打卡后父目标低于 1%", () => {
+    const parent = goal({ id: "offer", dueDate: due, manualProgress: 0 });
+    const habit = weeklyHabit();
+    const others = [2, 1, 1, 1, 1, 1, 1].map((weight, i) =>
+      goal({ id: `o${i}`, parentId: "offer", kind: "one_time", weight, sortOrder: i + 1 }),
+    );
+    expect(others.reduce((s, g) => s + g.weight, habit.weight)).toBe(10);
+    expect(others.length + 1).toBe(8);
+    const tree = buildGoalTree(
+      [parent, habit, ...others],
+      new Map([["review", logs]]),
+      today,
+    );
+    expect(tree[0]!.progress).toBeCloseTo((2 / 10) * (1 / 115), 12);
+    expect(tree[0]!.progress).toBeLessThan(0.01);
+  });
+
+  test("父目标没有截止日期：一次打卡不会变成 100%，退回 manualProgress", () => {
+    const habit = weeklyHabit({ parentId: "body", weight: 1 });
+    const logsByGoal = new Map<string, HabitLog[]>([["review", logs]]);
+    const withManual = buildGoalTree(
+      [goal({ id: "body", manualProgress: 0.35 }), habit],
+      logsByGoal,
+      today,
+    );
+    expect(withManual[0]!.children[0]!.habit!.adherence).toBe(1);
+    expect(withManual[0]!.children[0]!.progress).toBe(0);
+    expect(withManual[0]!.progress).toBe(0.35);
+
+    const zero = buildGoalTree(
+      [goal({ id: "body", manualProgress: 0 }), { ...habit }],
+      logsByGoal,
+      today,
+    );
+    expect(zero[0]!.progress).toBe(0);
+  });
+
+  test("全部不计入时 parentProgress 退回 manualProgress", () => {
+    expect(
+      parentProgress({ status: "active", manualProgress: 0.35 }, [
+        { status: "active", weight: 2, progress: 1, includeInRollup: false },
+      ]),
+    ).toBe(0.35);
+    expect(
+      parentProgress({ status: "active", manualProgress: 0 }, [
+        { status: "active", weight: 1, progress: 1, includeInRollup: false },
+      ]),
+    ).toBe(0);
+  });
+
+  test("有 endDate 的习惯仍按整个计划算完成度", () => {
+    const g = goal({
+      kind: "habit",
+      period: "day",
+      targetCount: 1,
+      startDate: "2026-10-01",
+      endDate: "2026-10-30",
+    });
+    const checkins = days("2026-10-01", 15);
+    expect(habitCompletion(g, checkins, TODAY, "2030-01-01")).toBe(0.5);
+    expect(subgoalProgress(g, checkins, TODAY, "2030-01-01")).toBe(0.5);
+  });
+
+  test("完成度每个周期最多算 targetCount", () => {
+    const g = goal({
+      kind: "habit",
+      period: "week",
+      targetCount: 5,
+      startDate: "2026-10-26",
+      endDate: "2026-11-08",
+    });
+    const weeks = diffDays(weekStart(g.startDate!), weekStart(g.endDate!)) / 7 + 1;
+    expect(weeks).toBe(2);
+    const crowded: HabitLog[] = Array.from({ length: 10 }, () => ({ date: "2026-10-26", amount: 1 }));
+    expect(habitCompletion(g, crowded, "2026-10-28", null)).toBe(5 / (weeks * 5));
+  });
+
+  test("已完成的开放习惯仍按 100% 计入父目标", () => {
+    const parent = goal({ id: "p", manualProgress: 0 });
+    const habit = goal({
+      id: "h",
+      parentId: "p",
+      kind: "habit",
+      status: "done",
+      period: "day",
+      targetCount: 1,
+      startDate: "2026-10-01",
+      weight: 1,
+    });
+    const tree = buildGoalTree([parent, habit], new Map(), TODAY);
+    expect(tree[0]!.children[0]!.progress).toBe(1);
+    expect(tree[0]!.progress).toBe(1);
   });
 });
 

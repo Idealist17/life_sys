@@ -83,7 +83,7 @@ function goalLine(g: GoalView, indent: string): string {
     if (g.kind === "habit" && g.habit) {
       const per = g.period === "week" ? "周" : "天";
       parts.push(
-        `习惯 每${per}${g.targetCount}次，本${per} ${g.habit.currentPeriodCount}/${g.targetCount}，连续 ${g.habit.streak}${per}`,
+        `习惯 每${per}${g.targetCount}次，本${per} ${g.habit.currentPeriodCount}/${g.targetCount}，连续 ${g.habit.streak}${per}，遵守率 ${pct(g.habit.adherence)}`,
       );
     }
     if (g.kind === "one_time") parts.push(`一次性${g.plannedDate ? ` 计划 ${g.plannedDate}` : ""}`);

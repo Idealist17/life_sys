@@ -14,6 +14,8 @@
 // POST   /api/machines                        createMachineInput         CreateMachineResult（201）
 // DELETE /api/machines/:id                    -                          { ok: true }（吊销，不能删 web）
 // GET    /api/goals?status=                   -                          GoalNode[]
+// 习惯子目标的 GoalView.progress 是完成度（自己的 endDate，否则父目标 dueDate），不是滚动窗口遵守率。
+// HabitStats.adherence 是遵守率，只用于展示，不参与父目标汇总。没有有效结束日的习惯不计入汇总。
 // POST   /api/goals                           createGoalInput            GoalView（201）
 // GET    /api/goals/:id                       -                          GoalDetail
 // PATCH  /api/goals/:id                       updateGoalInput            GoalView
