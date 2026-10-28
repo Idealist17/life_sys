@@ -145,10 +145,11 @@ describe("习惯型", () => {
     }
     let tree = (await t.web("GET", "/api/goals")).json;
     let child = tree[0].children[0];
-    expect(child.habit).toMatchObject({ achieved: 4, expected: 6, streak: 2, currentPeriodDone: false });
-    expect(child.progress).toBeCloseTo(4 / 6);
+    expect(child.habit).toMatchObject({ achieved: 4, expected: 6, streak: 2, currentPeriodDone: false, adherence: 4 / 6 });
+    // 没有结束日，父目标也没有截止日期：遵守率不计入，进度为 0，父目标退回手动进度
+    expect(child.progress).toBe(0);
     expect(child.quadrant).toBe("Q1");
-    expect(tree[0].progress).toBeCloseTo(4 / 6);
+    expect(tree[0].progress).toBe(0);
 
     // 默认 startDate 为今天
     const h2 = (await t.web("POST", "/api/goals", { parentId: p.id, title: "冥想", kind: "habit", targetCount: 1, period: "day" })).json;
@@ -157,7 +158,8 @@ describe("习惯型", () => {
     await t.web("POST", "/api/logs", { goalId: h.id, content: "今天也跑了" });
     tree = (await t.web("GET", "/api/goals")).json;
     child = tree[0].children.find((c: any) => c.id === h.id);
-    expect(child.habit).toMatchObject({ achieved: 5, expected: 7, streak: 3, currentPeriodDone: true });
+    expect(child.habit).toMatchObject({ achieved: 5, expected: 7, streak: 3, currentPeriodDone: true, adherence: 5 / 7 });
+    expect(child.progress).toBe(0);
     // 习惯型不写进度事件
     expect((await t.web("GET", `/api/goals/${h.id}/progress-events`)).json).toEqual([]);
   });

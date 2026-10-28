@@ -107,6 +107,12 @@ export interface HabitStats {
   achieved: number;
   /** 窗口内应达次数 */
   expected: number;
+  /**
+   * 窗口内遵守率 achieved/expected，范围 0–1。应达为 0 时是 0。
+   * 没有 endDate 时窗口是最近 30 天（周习惯 5 个自然周）。
+   * 只用于展示，不参与父目标汇总。
+   */
+  adherence: number;
   /** 当前连续达标的周期数（天或周） */
   streak: number;
   /** 当前周期已完成次数 */
@@ -117,7 +123,7 @@ export interface HabitStats {
 }
 
 export interface GoalView extends Goal {
-  /** 0-1 */
+  /** 0-1。习惯子目标是完成度，不是遵守率。 */
   progress: number;
   /** 细分目标继承大目标的象限 */
   quadrant: Quadrant;

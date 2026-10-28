@@ -129,10 +129,13 @@ async function main() {
     await page.goto(goalUrl);
     const parentBar = page.getByTestId("goal-progress");
     const cumBar = page.getByRole("progressbar", { name: `${CUMULATIVE} 进度`, exact: true });
-    await expectProgress(page, page.getByRole("progressbar", { name: `${HABIT} 进度`, exact: true }), 100, "习惯子目标");
+    const habitCard = page.getByTestId("subgoal").filter({ hasText: HABIT });
+    // 没有结束日、父目标也没有截止日期：进度条是完成度 0，遵守率单独显示，不把父目标打成 100%
+    await expectProgress(page, page.getByRole("progressbar", { name: `${HABIT} 完成度`, exact: true }), 0, "习惯子目标完成度");
+    await habitCard.getByText("遵守率 100%").waitFor();
     await expectProgress(page, page.getByRole("progressbar", { name: `${ONCE} 进度`, exact: true }), 100, "一次性子目标");
-    await page.getByTestId("subgoal").filter({ hasText: HABIT }).getByText("连续 1 天").waitFor();
-    await expectProgress(page, parentBar, 67, "打卡+勾选后大目标");
+    await habitCard.getByText("连续 1 天").waitFor();
+    await expectProgress(page, parentBar, 50, "打卡+勾选后大目标");
 
     // ---------- 记录：录入、编辑、删除 ----------
     step("记录：录入 20 → 编辑成 40 → 删除后回到 0");

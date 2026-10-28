@@ -76,12 +76,13 @@ function periodsBetween(a: DateStr, b: DateStr, period: HabitPeriod): number {
 }
 
 /**
- * 习惯型子目标的统计。
+ * 习惯型子目标的展示统计（遵守率、连续打卡）。不参与父目标汇总，汇总用 habitCompletion。
  *
  * - 有 endDate：窗口是 startDate 到 endDate 整个计划，应达 = 计划内周期数 × targetCount。
  * - 无 endDate：窗口是最近 30 天（周习惯取最近 5 个自然周），且不早于 startDate。
- *   当前周期还没过完，没达标时不计入应达，免得每天一早进度就掉。
+ *   当前周期还没过完，没达标时不计入应达，免得每天一早遵守率就掉。
  * - 每个周期最多算 targetCount 次，一天打十次卡不会顶掉别的天。
+ * - adherence = achieved / expected；应达为 0 时是 0。
  */
 export function computeHabitStats(
   goal: Pick<Goal, "targetCount" | "period" | "startDate" | "endDate">,
@@ -144,6 +145,7 @@ export function computeHabitStats(
   return {
     achieved,
     expected,
+    adherence: expected > 0 ? clamp01(achieved / expected) : 0,
     streak,
     currentPeriodCount,
     currentPeriodDone: currentPeriodCount >= target,
@@ -152,34 +154,74 @@ export function computeHabitStats(
   };
 }
 
+/**
+ * 习惯的完成度，给子目标进度和父目标汇总用。无法计算时返回 null，调用方不把它计入汇总。
+ *
+ * 有效结束日 = endDate，没有则用父目标的 dueDate（fallbackEnd）。两者都没有时返回 null。
+ * 完成度 = 各周期 min(次数, targetCount) 之和 / （startDate 到有效结束日的周期数 × targetCount），截断到 0–1。
+ * 分子只算到 min(今天, 有效结束日)；分母包含还没到来的周期。
+ */
+export function habitCompletion(
+  goal: Pick<Goal, "targetCount" | "period" | "startDate" | "endDate">,
+  logs: HabitLog[],
+  today: DateStr,
+  fallbackEnd: DateStr | null,
+): number | null {
+  const effectiveEnd = goal.endDate ?? fallbackEnd;
+  if (!effectiveEnd) return null;
+  const period: HabitPeriod = goal.period ?? "day";
+  const target = Math.max(1, goal.targetCount ?? 1);
+  const start = goal.startDate ?? today;
+  const periods = periodsBetween(start, effectiveEnd, period);
+  if (periods <= 0) return 0;
+
+  const countEnd = minDate(today, effectiveEnd);
+  let achieved = 0;
+  if (countEnd >= start) {
+    const counts = new Map<DateStr, number>();
+    for (const l of logs) {
+      if (l.date < start || l.date > countEnd) continue;
+      const k = periodKey(l.date, period);
+      counts.set(k, (counts.get(k) ?? 0) + Math.max(0, l.amount ?? 1));
+    }
+    for (const n of counts.values()) achieved += Math.min(target, n);
+  }
+  return clamp01(achieved / (periods * target));
+}
+
 // ---------- 进度 ----------
 
-export function subgoalProgress(goal: Goal, logs: HabitLog[], today: DateStr): number {
+export function subgoalProgress(
+  goal: Goal,
+  logs: HabitLog[],
+  today: DateStr,
+  fallbackEnd: DateStr | null = null,
+): number {
   if (goal.status === "done") return 1;
   switch (goal.kind) {
     case "one_time":
       return 0;
     case "cumulative":
       return goal.targetValue ? clamp01(goal.currentValue / goal.targetValue) : 0;
-    case "habit": {
-      const s = computeHabitStats(goal, logs, today);
-      return s.expected > 0 ? clamp01(s.achieved / s.expected) : 0;
-    }
+    case "habit":
+      // 习惯进度是完成度。没有有效结束日时不计入父目标，这里记 0。
+      return habitCompletion(goal, logs, today, fallbackEnd) ?? 0;
     default:
       return clamp01(goal.manualProgress);
   }
 }
 
 /**
- * 大目标进度：未 dropped 的子目标按 weight 加权平均；
- * 没有子目标时用 manualProgress；done 固定为 1。
+ * 大目标进度：未 dropped、且计入汇总的子目标按 weight 加权平均。
+ * 习惯在没有 endDate、父目标也没有 dueDate 时传 includeInRollup: false，不计入。
+ * 没有任何可计入的子目标时用 manualProgress（不会因此变成 100%）；done 固定为 1。
  */
 export function parentProgress(
   parent: Pick<Goal, "status" | "manualProgress">,
-  children: Array<Pick<GoalView, "status" | "weight" | "progress">>,
+  children: Array<Pick<GoalView, "status" | "weight" | "progress"> & { includeInRollup?: boolean }>,
 ): number {
   if (parent.status === "done") return 1;
-  const live = children.filter((c) => c.status !== "dropped");
+  const live = children.filter((c) => c.status !== "dropped" && c.includeInRollup !== false);
   if (live.length === 0) return clamp01(parent.manualProgress);
   const totalWeight = live.reduce((s, c) => s + Math.max(0, c.weight), 0);
   if (totalWeight === 0) {
@@ -194,6 +236,7 @@ function byOrder(a: Goal, b: Goal): number {
 
 /**
  * 把平铺的目标列表组装成两层树，并算好进度、象限、习惯统计。
+ * 习惯子目标的 progress 是完成度（endDate，否则父目标 dueDate）；habit.adherence 才是滚动窗口遵守率。
  * logsByGoal 只需要包含 habit 子目标的记录。
  */
 export function buildGoalTree(
@@ -212,16 +255,36 @@ export function buildGoalTree(
 
   return parents.map((p) => {
     const q = quadrantOf(p, today);
-    const children: GoalView[] = (childrenOf.get(p.id) ?? []).sort(byOrder).map((c) => {
+    const rows = (childrenOf.get(p.id) ?? []).sort(byOrder).map((c) => {
       const logs = logsByGoal.get(c.id) ?? [];
-      return {
+      const habit = c.kind === "habit" ? computeHabitStats(c, logs, today) : null;
+      const completion = c.kind === "habit" ? habitCompletion(c, logs, today, p.dueDate) : null;
+      // done 固定 100% 并计入；开放的习惯只有算得出完成度才计入。
+      const includeInRollup = c.kind !== "habit" || c.status === "done" || completion !== null;
+      const view: GoalView = {
         ...c,
         quadrant: q,
-        progress: subgoalProgress(c, logs, today),
-        habit: c.kind === "habit" ? computeHabitStats(c, logs, today) : null,
+        progress: subgoalProgress(c, logs, today, p.dueDate),
+        habit,
       };
+      return { view, includeInRollup };
     });
-    return { ...p, quadrant: q, habit: null, progress: parentProgress(p, children), children };
+    const children = rows.map((r) => r.view);
+    return {
+      ...p,
+      quadrant: q,
+      habit: null,
+      progress: parentProgress(
+        p,
+        rows.map((r) => ({
+          status: r.view.status,
+          weight: r.view.weight,
+          progress: r.view.progress,
+          includeInRollup: r.includeInRollup,
+        })),
+      ),
+      children,
+    };
   });
 }
 

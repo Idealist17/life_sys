@@ -129,9 +129,9 @@ R8. 部署在用户自己的服务器上，网页形式，各设备随时访问�
 
 - one_time：完成为 1，否则为 0。
 - cumulative：`clamp(current_value / target_value, 0, 1)`。
-- habit：`达成次数 / 应达次数`。应达次数 = 从 `start_date` 到 `end_date`（或到今天）的周期数 × `target_count`。没有 `end_date` 时，按最近 30 天计算。同时算出当前连续打卡天数或周数，网页上展示。
+- habit：汇总用完成度。完成度 = 各周期 `min(打卡次数, target_count)` 之和 / （从 `start_date` 到有效结束日的周期数 × `target_count`），截断到 0–1。有效结束日 = `end_date`，没有则用父目标的 `due_date`。滚动窗口（没有 `end_date` 时最近 30 天，周习惯为最近 5 个自然周）算出的是遵守率，只和连续打卡一起在网页上展示，不参与汇总。
 
-大目标进度：对未 `dropped` 的细分目标做加权平均，权重是 `weight`。没有细分目标时用大目标自己手动设的进度（加一个 `manual_progress` 字段）。状态 `done` 的大目标固定显示 100%。
+大目标进度：对未 `dropped`、且能计入的细分目标做加权平均，权重是 `weight`。没有 `end_date`、父目标也没有 `due_date` 的习惯不计入。没有任何可计入的细分目标时用大目标自己的 `manual_progress`（没有则是 0），不会因为一次打卡变成 100%。状态 `done` 的大目标固定显示 100%。
 
 象限：Q1 重要且紧急（马上做）、Q2 重要不紧急（计划）、Q3 紧急不重要（快速处理）、Q4 都不是（有空再说）。
 
@@ -326,7 +326,7 @@ SQLite 用 Bun 自带的 `bun:sqlite`，配 `drizzle-orm/bun-sqlite`。这是预
 - 机器管理（`POST/DELETE /api/machines`）和 `PATCH /api/settings` 只允许网页会话，Bearer token 返回 403。另有命令行 `bun apps/server/src/cli.ts create-machine|list-machines|revoke-machine`。
 - 撤销 currentValue 事件按差值反向调整，不覆盖之后的改动；其他字段恢复 before。删除记录会撤销它带来的全部事件。
 - 服务器端自动调整（第 4 节第 4 条）：仅当记录没关联目标、模型匹配到累积型子目标时，自动加 `min(建议量, 目标总量 × 20%)`；习惯型、一次性只存建议，网页上点"关联"才生效。
-- 习惯进度：无 `end_date` 时窗口是最近 30 天（周习惯为最近 5 个自然周），当前周期还没达标时不计入应达次数；每个周期最多计 `target_count` 次。
+- 习惯：父目标汇总用完成度，结束日 = `end_date`，否则用父目标的 `due_date`。没有结束日、父目标也没有截止日期的习惯不计入汇总。滚动窗口（无 `end_date` 时最近 30 天，周习惯为最近 5 个自然周；当前周期还没达标时不计入应达次数；每个周期最多计 `target_count` 次）只是遵守率，不参与汇总。
 - 每日任务额外包含计划日期已过但没完成的一次性子目标（标 overdue）。
 - MCP 额外提供 `update_log`（补做分析写回）、`get_decision`、`consult_models`。
 

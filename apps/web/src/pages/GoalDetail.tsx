@@ -114,7 +114,7 @@ export function GoalDetailPage() {
         {!isSub && (
           <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             {d.children.length > 0
-              ? "总进度 = 未放弃的细分目标按权重加权平均"
+              ? "总进度 = 能计入的细分目标按权重加权平均。习惯算完成度：用结束日，没有就用本目标的截止日期；都没有则不计入。全都计不进时用手动进度。"
               : "没有细分目标，使用手动进度"}
           </p>
         )}
@@ -314,7 +314,13 @@ function SubgoalItem({ goal }: { goal: GoalView }) {
       </div>
 
       <div className="mt-2">
-        <ProgressBar value={goal.progress} label={`${goal.title} 进度`} />
+        {kind === "habit" && (
+          <p className="mb-1 text-xs text-slate-600 dark:text-slate-400">完成度</p>
+        )}
+        <ProgressBar
+          value={goal.progress}
+          label={kind === "habit" ? `${goal.title} 完成度` : `${goal.title} 进度`}
+        />
       </div>
 
       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700 dark:text-slate-300">
@@ -332,8 +338,8 @@ function SubgoalItem({ goal }: { goal: GoalView }) {
               {PERIOD_LABELS[goal.period].current} {goal.habit.currentPeriodCount}/{goal.targetCount ?? 1}
               {goal.habit.currentPeriodDone && " ✓"}
             </span>
-            <span className="text-xs text-slate-600 dark:text-slate-400">
-              {PERIOD_LABELS[goal.period].every} {goal.targetCount} 次 · 窗口内 {goal.habit.achieved}/{goal.habit.expected}
+            <span className="text-xs text-slate-600 dark:text-slate-400" title="滚动窗口内的打卡遵守率，不计入总进度">
+              {PERIOD_LABELS[goal.period].every} {goal.targetCount} 次 · 遵守率 {pct(goal.habit.adherence)}%（{goal.habit.achieved}/{goal.habit.expected}）
             </span>
           </>
         )}
